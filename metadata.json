@@ -1,0 +1,9 @@
+{
+  "name": "Call Karo",
+  "description": "A fully functional web application for remote device management, file transfer, and messaging, similar to AirDroid.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ]
+}

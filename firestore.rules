@@ -1,0 +1,106 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Fields:
+    //   - uid: string (required)
+    //   - email: string (required)
+    //   - displayName: string (optional)
+    //   - photoURL: string (optional)
+    //   - role: string (required, 'user' | 'admin')
+    //
+    // Collection: devices
+    // Fields:
+    //   - id: string (required)
+    //   - ownerId: string (required)
+    //   - name: string (required)
+    //   - type: string (required, 'android' | 'ios' | 'windows' | 'mac')
+    //   - status: string (required, 'online' | 'offline')
+    //   - lastSeen: string (required)
+    //
+    // Collection: messages
+    // Fields:
+    //   - id: string (required)
+    //   - deviceId: string (required)
+    //   - sender: string (required)
+    //   - content: string (required)
+    //   - timestamp: string (required)
+    //   - type: string (required, 'incoming' | 'outgoing')
+    //
+    // ===============================================================
+
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+         (request.auth.token.email == "sujan@ewbsbusiness.ae" && request.auth.token.email_verified == true));
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'role']) &&
+        data.uid is string &&
+        data.email is string &&
+        data.role in ['user', 'admin'];
+    }
+
+    function isValidDevice(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'type', 'status', 'lastSeen']) &&
+        data.id is string &&
+        data.ownerId is string &&
+        data.name is string &&
+        data.type in ['android', 'ios', 'windows', 'mac'] &&
+        data.status in ['online', 'offline'] &&
+        data.lastSeen is string;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['id', 'deviceId', 'sender', 'content', 'timestamp', 'type']) &&
+        data.id is string &&
+        data.deviceId is string &&
+        data.sender is string &&
+        data.content is string &&
+        data.timestamp is string &&
+        data.type in ['incoming', 'outgoing'];
+    }
+
+    // Rules
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAuthenticated() && isValidUser(request.resource.data) && (isOwner(userId) && request.resource.data.role == 'user' || isAdmin());
+      allow update: if isAuthenticated() && isValidUser(request.resource.data) && (isOwner(userId) && request.resource.data.role == resource.data.role || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    match /devices/{deviceId} {
+      allow read: if isAuthenticated() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && isValidDevice(request.resource.data) && (request.resource.data.ownerId == request.auth.uid || isAdmin());
+      allow update: if isAuthenticated() && isValidDevice(request.resource.data) && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow delete: if isAuthenticated() && (resource.data.ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /messages/{messageId} {
+      // Messages are linked to devices, which are owned by users
+      function canAccessMessage(msgData) {
+        let device = get(/databases/$(database)/documents/devices/$(msgData.deviceId)).data;
+        return device.ownerId == request.auth.uid || isAdmin();
+      }
+      
+      allow read: if isAuthenticated() && canAccessMessage(resource.data);
+      allow create: if isAuthenticated() && isValidMessage(request.resource.data) && canAccessMessage(request.resource.data);
+      allow update: if isAuthenticated() && isValidMessage(request.resource.data) && canAccessMessage(resource.data);
+      allow delete: if isAuthenticated() && canAccessMessage(resource.data);
+    }
+  }
+}
